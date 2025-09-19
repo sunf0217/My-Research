@@ -1,0 +1,29 @@
+# mtl file of Cube 2 level
+
+newmtl slot52
+map_Kd packages\tech1soc\032-15a.jpg
+
+newmtl slot700
+map_Kd packages\mitaman\mm-wood-worn.jpg
+
+newmtl slot701
+map_Kd packages\mitaman\mm-wood-worn.jpg
+
+newmtl slot783
+map_Kd packages\textures\nieb\box2.jpg
+
+newmtl slot800
+map_Kd packages\textures\nieb\stone1.jpg
+
+newmtl slot802
+map_Kd packages\textures\nieb\stone2.jpg
+
+newmtl slot804
+map_Kd packages\textures\nieb\rough1.jpg
+
+newmtl slot1082
+map_Kd packages\textures\nieb\clone\rock01.jpg
+
+newmtl slot1141
+map_Kd packages\textures\nieb\sand01.jpg
+
