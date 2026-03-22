@@ -1,26 +1,31 @@
-// ReplayManager.cs (Šî€“_‚Ì”‚ğ”CˆÓ‚Éİ’è‚Å‚«‚éÅI”Å)
-using UnityEngine;
-using System.Collections.Generic; // List‚ğg‚¤‚½‚ß‚É•K—v
-using System.Linq; // List‚Ìƒ`ƒFƒbƒN‚ğŠÈ’P‚É‚·‚é‚½‚ß‚É•K—v
+ï»¿using UnityEngine;
+using System.Collections.Generic;
+using System.Linq;
+using System.Collections;
 
 public class ReplayManager : MonoBehaviour
 {
-    [Header("ƒŠƒvƒŒƒCİ’è")]
-    public GameObject playerObject;
+    [Header("ãƒªãƒ—ãƒ¬ã‚¤è¨­å®š")]
+    public GameObject playerPrefab;
     public string replayFileName = "replay_data";
+    public int maxPlayers = 16;
 
-    [Header("À•WƒLƒƒƒŠƒuƒŒ[ƒVƒ‡ƒ“")]
-    [Tooltip("Unityã‚Å”z’u‚µ‚½–ÚˆóƒIƒuƒWƒFƒNƒg‚ÌƒŠƒXƒg")]
+    [Header("ã‚¨ãƒ•ã‚§ã‚¯ãƒˆè¨­å®š")]
+    public GameObject bulletTrailPrefab; // å¼¾é“ã®ãƒ—ãƒ¬ãƒãƒ–ï¼ˆLineRendererä»˜ãï¼‰
+    [Tooltip("å¼¾ãŒå±Šãæœ€å¤§è·é›¢")]
+    public float maxShootDistance = 100f;
+
+    [Header("åº§æ¨™ã‚­ãƒ£ãƒªãƒ–ãƒ¬ãƒ¼ã‚·ãƒ§ãƒ³")]
     public List<Transform> unityReferencePoints = new List<Transform>();
-    [Tooltip("Sauerbraten“à‚Å‹L˜^‚µ‚½À•W‚ÌƒŠƒXƒg")]
     public List<Vector3> sauerReferencePoints = new List<Vector3>();
 
-    [Header("ƒXƒ€[ƒY•âŠÔ")]
-    [Tooltip("”’l‚ğ‘å‚«‚­‚·‚é‚ÆA‚æ‚è‘¬‚­–Ú•W‚É’Ç]‚µ‚Ü‚·")]
+    [Header("å›ºå®šè»¸è£œæ­£ (æ–œã‚ã®åº§æ¨™ç³»è£œæ­£)")]
+    public float fixedYawCorrection = 0f;
+
+    [Header("ã‚¹ãƒ ãƒ¼ã‚ºè£œé–“")]
     public float smoothingFactor = 15.0f;
 
-    [Header("ÅI”÷’²®")]
-    [Tooltip("Ä¶‚µ‚È‚ª‚ç‚±‚Ì’l‚ğ’²®‚µ‚ÄAƒYƒŒ‚ğŠ®àø‚É•â³‚µ‚Ü‚·")]
+    [Header("æœ€çµ‚å¾®èª¿æ•´")]
     public Vector3 fineTuneOffset;
 
     // --- Private Variables ---
@@ -28,38 +33,51 @@ public class ReplayManager : MonoBehaviour
     private float replayTime = 0f;
     private int currentFrameIndex = 0;
     private const float DMF = 16.0f;
+    private const int CN_OFFSET = 128;
+
     private Vector3 positionOffset;
     private Quaternion rotationCorrection;
     private float scaleCorrection;
     private bool isCalibrated = false;
-    private Vector3 targetPosition;
-    private Quaternion targetRotation;
+
+    private Dictionary<int, GameObject> playerObjects = new Dictionary<int, GameObject>();
+    private Dictionary<int, Vector3> targetPositions = new Dictionary<int, Vector3>();
+    private Dictionary<int, Quaternion> targetRotations = new Dictionary<int, Quaternion>();
+    private Dictionary<int, Color> playerDefaultColors = new Dictionary<int, Color>();
+
     private bool isFirstFrame = true;
+    private Quaternion fixedAxisRotation;
 
     void Start()
     {
+        fixedAxisRotation = Quaternion.Euler(0, fixedYawCorrection, 0);
         CalibrateCoordinates();
 
-        replayFrames = ReplayLoader.LoadReplayData(replayFileName);
-        if (replayFrames != null && replayFrames.Count > 0)
+        if (playerPrefab != null)
         {
-            Debug.Log("Loaded " + replayFrames.Count + " replay frames successfully!");
+            for (int i = 0; i < maxPlayers; i++)
+            {
+                GameObject newPlayer = Instantiate(playerPrefab, Vector3.zero, Quaternion.identity, transform);
+                newPlayer.name = "Player_" + i;
+                playerObjects.Add(i, newPlayer);
+                targetPositions.Add(i, Vector3.zero);
+                targetRotations.Add(i, Quaternion.identity);
+            }
         }
+
+        replayFrames = ReplayLoader.LoadReplayData(replayFileName);
     }
 
     void CalibrateCoordinates()
     {
-        // Šî€“_‚Ì”‚ªˆê’v‚µ‚Ä‚¢‚é‚©A2‚ÂˆÈã‚ ‚é‚©ANull‚ªŠÜ‚Ü‚ê‚Ä‚¢‚È‚¢‚©‚ğŠm”F
         if (unityReferencePoints.Count != sauerReferencePoints.Count || unityReferencePoints.Count < 2 || unityReferencePoints.Any(t => t == null))
         {
-            Debug.LogError("ƒLƒƒƒŠƒuƒŒ[ƒVƒ‡ƒ“ƒGƒ‰[: Unity‘¤‚ÆSauerbraten‘¤‚ÌŠî€“_‚Ì”‚ğ“¯‚¶‚É‚µA­‚È‚­‚Æ‚à2‚ÂˆÈãİ’è‚µ‚Ä‚­‚¾‚³‚¢B‚Ü‚½AUnity‘¤‚ÌƒŠƒXƒg‚É‹ó‚Ì—v‘f‚ª‚È‚¢‚©Šm”F‚µ‚Ä‚­‚¾‚³‚¢B");
+            Debug.LogError("ã‚­ãƒ£ãƒªãƒ–ãƒ¬ãƒ¼ã‚·ãƒ§ãƒ³ã‚¨ãƒ©ãƒ¼: åŸºæº–ç‚¹ã®è¨­å®šã‚’ç¢ºèªã—ã¦ãã ã•ã„ã€‚");
             isCalibrated = false;
             return;
         }
 
         int pointCount = unityReferencePoints.Count;
-
-        // --- 1. Šî€“_‚Ì’†SidSj‚ğŒvZ ---
         Vector3 unityCentroid = Vector3.zero;
         Vector3 sauerCentroidSwapped = Vector3.zero;
         List<Vector3> unityPositions = new List<Vector3>();
@@ -69,19 +87,16 @@ public class ReplayManager : MonoBehaviour
         {
             unityPositions.Add(unityReferencePoints[i].position);
             unityCentroid += unityPositions[i];
-
-            sauerPositionsSwapped.Add(new Vector3(sauerReferencePoints[i].x, sauerReferencePoints[i].z, sauerReferencePoints[i].y));
-            sauerCentroidSwapped += sauerPositionsSwapped[i];
+            Vector3 sauerSwapped = new Vector3(-sauerReferencePoints[i].x, sauerReferencePoints[i].z, sauerReferencePoints[i].y);
+            Vector3 correctedSauerPos = fixedAxisRotation * sauerSwapped;
+            sauerPositionsSwapped.Add(correctedSauerPos);
+            sauerCentroidSwapped += correctedSauerPos;
         }
         unityCentroid /= pointCount;
         sauerCentroidSwapped /= pointCount;
 
-        // --- 2. ‰ñ“]‚ÌƒYƒŒ‚ğŒvZ ---
-        Vector3 representativeSauerVec = sauerPositionsSwapped[0] - sauerCentroidSwapped;
-        Vector3 representativeUnityVec = unityPositions[0] - unityCentroid;
-        rotationCorrection = Quaternion.FromToRotation(representativeSauerVec, representativeUnityVec);
+        rotationCorrection = Quaternion.FromToRotation(sauerPositionsSwapped[0] - sauerCentroidSwapped, unityPositions[0] - unityCentroid);
 
-        // --- 3. kÚ‚ÌƒYƒŒ‚ğŒvZ ---
         float unityDist = 0, sauerDist = 0;
         for (int i = 0; i < pointCount; i++)
         {
@@ -89,17 +104,14 @@ public class ReplayManager : MonoBehaviour
             sauerDist += Vector3.Distance(sauerPositionsSwapped[i], sauerCentroidSwapped);
         }
         scaleCorrection = (unityDist / pointCount) / (sauerDist / pointCount);
-
-        // --- 4. ˆÊ’u‚ÌƒYƒŒiƒIƒtƒZƒbƒgj‚ğŒvZ ---
         positionOffset = unityCentroid - (rotationCorrection * sauerCentroidSwapped * scaleCorrection);
 
         isCalibrated = true;
-        Debug.Log(pointCount + "“_ƒLƒƒƒŠƒuƒŒ[ƒVƒ‡ƒ“Š®—¹I Scale: " + scaleCorrection);
     }
 
     void Update()
     {
-        if (playerObject == null || replayFrames == null || !isCalibrated) return;
+        if (playerObjects.Count == 0 || replayFrames == null || !isCalibrated) return;
 
         replayTime += Time.deltaTime;
         while (currentFrameIndex < replayFrames.Count && replayFrames[currentFrameIndex].GameMillis <= replayTime * 1000)
@@ -111,21 +123,49 @@ public class ReplayManager : MonoBehaviour
         if (!isFirstFrame)
         {
             float lerpAmount = Time.deltaTime * smoothingFactor;
-            playerObject.transform.position = Vector3.Lerp(playerObject.transform.position, targetPosition, lerpAmount);
-            playerObject.transform.rotation = Quaternion.Slerp(playerObject.transform.rotation, targetRotation, lerpAmount);
+
+            foreach (var kvp in playerObjects)
+            {
+                int cn = kvp.Key;
+                GameObject player = kvp.Value;
+
+                if (targetPositions.ContainsKey(cn))
+                {
+                    Vector3 lastPosition = player.transform.position;
+
+                    player.transform.position = Vector3.Lerp(player.transform.position, targetPositions[cn], lerpAmount);
+                    player.transform.rotation = Quaternion.Slerp(player.transform.rotation, targetRotations[cn], lerpAmount);
+
+                    Animator anim = player.GetComponent<Animator>();
+                    if (anim != null)
+                    {
+                        Vector3 worldVelocity = (player.transform.position - lastPosition) / Time.deltaTime;
+                        Vector3 localVelocity = player.transform.InverseTransformDirection(worldVelocity);
+                        anim.SetFloat("VelX", localVelocity.x * 0.1f);
+                        anim.SetFloat("VelZ", localVelocity.z * 0.1f);
+                        anim.SetFloat("Speed", worldVelocity.magnitude * 0.1f);
+                    }
+                }
+            }
         }
     }
 
     void DecodeAndSetTarget(ReplayFrame frame)
     {
-        if (frame.Channel != 0 || frame.DataBytes.Count == 0) return;
+        if (frame.DataBytes == null || frame.DataBytes.Count == 0) return;
+
         int messageType = frame.DataBytes[0];
 
         if (messageType == 4) // N_POS
         {
             PacketReader p = new PacketReader(frame.DataBytes);
-            int cn = p.GetUint(); int physstate = p.GetByte(); int flags = p.GetUint();
+            int rawCn = p.GetUint();
+            int cn = rawCn - CN_OFFSET;
+
+            int physstate = p.GetByte();
+            int flags = p.GetUint();
             Vector3 o = Vector3.zero;
+
             for (int k = 0; k < 3; k++)
             {
                 int val = p.GetByte(); val |= p.GetByte() << 8;
@@ -139,19 +179,140 @@ public class ReplayManager : MonoBehaviour
             int dir = p.GetByte(); dir |= p.GetByte() << 8;
             float yaw = dir % 360; float pitch = Mathf.Clamp(dir / 360, 0, 180) - 90;
 
-            Vector3 sauerPosSwapped = new Vector3(o.x, o.z, o.y);
+            if (cn < 0 || cn >= maxPlayers || !playerObjects.ContainsKey(cn)) return;
+
+            Vector3 sauerPosSwapped = new Vector3(-o.x, o.z, o.y);
+            sauerPosSwapped = fixedAxisRotation * sauerPosSwapped;
             Vector3 calculatedPosition = (rotationCorrection * sauerPosSwapped * scaleCorrection) + positionOffset;
-            targetPosition = calculatedPosition + fineTuneOffset;
+            targetPositions[cn] = calculatedPosition + fineTuneOffset;
 
-            Quaternion sauerRotation = Quaternion.Euler(pitch, -yaw - 90, 0);
-            targetRotation = rotationCorrection * sauerRotation;
+            Quaternion sauerRotation = Quaternion.Euler(pitch, yaw, 0);
+            targetRotations[cn] = rotationCorrection * (fixedAxisRotation * sauerRotation);
 
-            if (isFirstFrame)
+            if (isFirstFrame) { isFirstFrame = false; }
+        }
+        else if (messageType == 7 || messageType == 13 || messageType == 14)
+        {
+            PacketReader p = new PacketReader(frame.DataBytes);
+            int rawCn = p.GetSauerInt();
+            int cn = rawCn - CN_OFFSET;
+
+            if (cn >= 0 && cn < maxPlayers)
             {
-                playerObject.transform.position = targetPosition;
-                playerObject.transform.rotation = targetRotation;
-                isFirstFrame = false;
+                lastShootTime[cn] = Time.time;
+                Debug.Log($"<color=red>ã€å°„æ’ƒæ¤œçŸ¥ã€‘</color> Type:{messageType} ãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼:{cn}");
+
+                // --- æ¼”å‡ºã®å®Ÿè¡Œ ---
+                ExecuteShootVisuals(cn);
             }
         }
+    }
+
+    // â˜…Unityå´ã§è¨ˆç®—ã—ã¦å°„æ’ƒæ¼”å‡ºã‚’è¡Œã†ãƒ¡ã‚¤ãƒ³é–¢æ•°
+    void ExecuteShootVisuals(int cn)
+    {
+        if (!playerObjects.ContainsKey(cn)) return;
+        GameObject shooter = playerObjects[cn];
+
+        // 1. å¼¾é“ã®ã€Œå§‹ç‚¹ã€ã¯éŠƒå£ï¼ˆè¦‹ãŸç›®ã®è‡ªç„¶ã•ã®ãŸã‚ï¼‰
+        Transform muzzle = FindMuzzlePoint(shooter.transform);
+        Vector3 startPoint = (muzzle != null) ? muzzle.position : shooter.transform.position + Vector3.up * 1.5f;
+
+        // 2. å¼¾é“ã®ã€Œæ–¹å‘ã€ã¯ãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼æœ¬ä½“ã®å‘ãã‚’ä½¿ç”¨ï¼ˆã‚¢ãƒ‹ãƒ¡ã®å½±éŸ¿ã‚’å—ã‘ãªã„ã€ŒèŠ¯ã€ã®å‘ãï¼‰
+        // shooter.transform.rotation ã«ã¯ãƒªãƒ—ãƒ¬ã‚¤ã® Yaw ã¨ Pitch ãŒã™ã§ã«å…¥ã£ã¦ã„ã¾ã™
+        Vector3 fireDirection = shooter.transform.forward;
+
+        // 3. ç€å¼¾ç‚¹ã®è¨ˆç®—ï¼ˆãƒ‡ãƒ•ã‚©ãƒ«ãƒˆã¯æœ€å¤§å°„ç¨‹ï¼‰
+        Vector3 endPoint = startPoint + (fireDirection * maxShootDistance);
+
+        // 4. ãƒ¬ã‚¤ã‚­ãƒ£ã‚¹ãƒˆã§ç€å¼¾åˆ¤å®š
+        // ãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼è‡ªèº«ã®ã‚³ãƒ©ã‚¤ãƒ€ãƒ¼ã«å½“ãŸã‚‰ãªã„ã‚ˆã†ã€å°‘ã—å‰æ–¹ã‹ã‚‰é£›ã°ã™ã‹ãƒ¬ã‚¤ãƒ¤ãƒ¼ã‚’è¨­å®šã—ã¦ãã ã•ã„
+        RaycastHit hit;
+        if (Physics.Raycast(startPoint, fireDirection, out hit, maxShootDistance))
+        {
+            endPoint = hit.point;
+
+            // â˜…è¿½åŠ ï¼šç€å¼¾åœ°ç‚¹ã«å°ã•ãªç«èŠ±ãªã©ã‚’å‡ºã™ã¨ã‚ˆã‚Šãƒªã‚¢ãƒ«ã«ãªã‚Šã¾ã™
+            // CreateImpactEffect(hit.point, hit.normal); 
+        }
+
+        // 5. æ¼”å‡ºï¼šãƒã‚ºãƒ«ãƒ•ãƒ©ãƒƒã‚·ãƒ¥å†ç”Ÿ
+        if (muzzle != null)
+        {
+            ParticleSystem muzzlePart = muzzle.GetComponentInChildren<ParticleSystem>();
+            if (muzzlePart != null) { muzzlePart.Stop(); muzzlePart.Play(); }
+
+            Light muzzleLight = muzzle.GetComponentInChildren<Light>();
+            if (muzzleLight != null) StartCoroutine(MuzzleFlashLightRoutine(muzzleLight));
+        }
+
+        // 6. æ¼”å‡ºï¼šå¼¾é“ï¼ˆLineRendererï¼‰ã®ç”Ÿæˆ
+        if (bulletTrailPrefab != null)
+        {
+            StartCoroutine(BulletTrailRoutine(startPoint, endPoint));
+        }
+
+        // 7. æ¼”å‡ºï¼šåå‹•ã‚¢ãƒ‹ãƒ¡ãƒ¼ã‚·ãƒ§ãƒ³ï¼ˆã‚‚ã—Animatorã«Triggerã‚’è¨­å®šã—ã¦ã„ã‚Œã°ï¼‰
+        Animator anim = shooter.GetComponent<Animator>();
+        if (anim != null) anim.SetTrigger("Fire");
+
+        
+    }
+
+    // éŠƒå£ã‚ªãƒ–ã‚¸ã‚§ã‚¯ãƒˆã‚’å†å¸°çš„ã«æ¢ã™ãƒ˜ãƒ«ãƒ‘ãƒ¼
+    Transform FindMuzzlePoint(Transform parent)
+    {
+        if (parent.name == "MuzzlePoint") return parent;
+        foreach (Transform child in parent)
+        {
+            Transform result = FindMuzzlePoint(child);
+            if (result != null) return result;
+        }
+        return null;
+    }
+
+    IEnumerator MuzzleFlashLightRoutine(Light flashLight)
+    {
+        flashLight.enabled = true;
+        yield return new WaitForSeconds(0.05f);
+        flashLight.enabled = false;
+    }
+
+    IEnumerator BulletTrailRoutine(Vector3 start, Vector3 end)
+    {
+        GameObject trail = Instantiate(bulletTrailPrefab);
+        LineRenderer lr = trail.GetComponent<LineRenderer>();
+        lr.SetPosition(0, start);
+        lr.SetPosition(1, end);
+        yield return new WaitForSeconds(0.08f);
+        Destroy(trail);
+    }
+
+    IEnumerator ShootEffectRoutine(int cn)
+    {
+        if (!playerObjects.ContainsKey(cn)) yield break;
+        GameObject player = playerObjects[cn];
+        Renderer[] renderers = player.GetComponentsInChildren<Renderer>();
+        if (renderers.Length == 0) yield break;
+
+        if (!playerDefaultColors.ContainsKey(cn))
+        {
+            playerDefaultColors.Add(cn, renderers[0].material.color);
+        }
+
+        Color originalColor = playerDefaultColors[cn];
+        foreach (var r in renderers) { if (r != null) r.material.color = Color.red; }
+        yield return new WaitForSeconds(0.08f);
+        foreach (var r in renderers) { if (r != null) r.material.color = originalColor; }
+    }
+
+    public Dictionary<int, GameObject> GetPlayerObjects() { return playerObjects; }
+
+    private Dictionary<int, float> lastShootTime = new Dictionary<int, float>();
+
+    public bool IsRecentlyShooting(int cn)
+    {
+        if (!lastShootTime.ContainsKey(cn)) return false;
+        return (Time.time - lastShootTime[cn]) < 1.0f;
     }
 }

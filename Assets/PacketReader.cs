@@ -42,4 +42,35 @@ public class PacketReader
         }
         return n;
     }
+    public int GetSauerInt()
+    {
+        // 1バイト目を読み込み、符号付き8ビット(sbyte)として解釈する
+        int c = (int)(sbyte)(byte)GetByte();
+
+        // --- ケース1: 3バイト形式 (128 [低位] [高位]) ---
+        // 10進数の128は、sbyte(符号付き)では -128 として扱われる
+        if (c == -128)
+        {
+            int n = GetByte();       // 2バイト目
+            n |= GetByte() << 8;     // 3バイト目
+
+            // 16bit符号付き整数としての符号拡張 (負の数対応)
+            if ((n & 0x8000) != 0) n |= ~0xFFFF;
+            return n;
+        }
+        // --- ケース2: 5バイト形式 (129 [b1] [b2] [b3] [b4]) ---
+        // 10進数の129は、sbyte(符号付き)では -127 として扱われる
+        else if (c == -127)
+        {
+            int n = GetByte();
+            n |= GetByte() << 8;
+            n |= GetByte() << 16;
+            n |= GetByte() << 24;
+            return n;
+        }
+
+        // --- ケース3: 1バイト形式 (-126 ～ 127) ---
+        // フラグ以外の数値はそのまま返す
+        return c;
+    }
 }
